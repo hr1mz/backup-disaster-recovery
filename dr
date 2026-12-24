@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+umask 077
+export PGPASSWORD="$(cat /run/secrets/password)"
+cd /vault
+case "$1" in
+ schedule)
+   while true; do dr backup; sleep "${INTERVAL:-3600}"; done ;;
+ backup)
+   name=$(date +%s)_$(cat /proc/sys/kernel/random/uuid)
+   mkdir ".$name"
+   cd ".$name"
+   pg_dump -Fc -f data.dump
+   pg_restore -l data.dump >/dev/null
+   sha256sum data.dump >sum
+   cd ..
+   mv ".$name" "$name"
+   echo "$name" ;;
+ age)
+   test "$2" -ge "$3"
+   echo $(($2-$3)) ;;
+ restore|drill)
+   start=$(date +%s)
+   id=${2:-$(ls -1 | sort | tail -1)}
+   echo "$id" | grep -Eq '^[0-9]+_[a-f0-9-]+$'
+   age=$(dr age "$start" "${id%%_*}")
+   cd "$id"
+   sha256sum -c sum
+   target=restore_$(date +%s)_$$
+   createdb "$target"
+   pg_restore -1 --no-owner -d "$target" data.dump
+   psql -X -v ON_ERROR_STOP=1 -d "$target" -c 'SELECT count(*) FROM pg_catalog.pg_class'
+   echo "database=$target snapshot_age_s=$age restore_s=$(dr age "$(date +%s)" "$start")"
+   if [ "$1" = drill ]; then dropdb "$target"; fi ;;
+ *) exit 2 ;;
+esac

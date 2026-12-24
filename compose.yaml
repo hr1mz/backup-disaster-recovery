@@ -1,0 +1,24 @@
+secrets:
+  password: {file: secret}
+volumes:
+  archives:
+  data:
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/password
+    secrets: [password]
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost"]
+      interval: 2s
+      retries: 20
+  worker:
+    build: .
+    environment: {PGHOST: db, PGUSER: postgres, PGDATABASE: postgres}
+    depends_on:
+      db: {condition: service_healthy}
+    secrets: [password]
+    volumes: [archives:/vault]
+    restart: unless-stopped
